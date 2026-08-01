@@ -1,0 +1,9 @@
+/_build/
+/lignum
+/cover/
+/deps/
+/doc/
+erl_crash.dump
+*.ez
+lignum-*.tar
+/tmp/
