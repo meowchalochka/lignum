@@ -10,7 +10,8 @@ defmodule Lignum.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       deps: deps(),
       escript: [main_module: Lignum.CLI],
-      aliases: aliases()
+      aliases: aliases(),
+      dialyzer: dialyzer()
     ]
   end
 
@@ -21,11 +22,18 @@ defmodule Lignum.MixProject do
   end
 
   defp deps do
-    []
+    [
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
+    ]
   end
 
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
+
+  defp dialyzer do
+    [plt_add_apps: [:mix]]
+  end
 
   defp aliases do
     [
