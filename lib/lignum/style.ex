@@ -40,7 +40,7 @@ defmodule Lignum.Style do
 
   def lang_color(name), do: Enum.at(@lang_palette, :erlang.phash2(name, length(@lang_palette)))
 
-  def reset(), do: IO.ANSI.reset()
+  def reset, do: IO.ANSI.reset()
 
   def pad_left(str, w), do: String.pad_leading(str, w)
   def pad_right(str, w), do: String.pad_trailing(str, w)
@@ -61,14 +61,14 @@ defmodule Lignum.Style do
     |> String.reverse()
     |> String.graphemes()
     |> Enum.chunk_every(3)
-    |> Enum.map(&Enum.join/1)
-    |> Enum.join(",")
+    |> Enum.map_join(",", &Enum.join/1)
     |> String.reverse()
   end
 
   def thousands(n), do: Integer.to_string(n)
 
   def stacked_bar(counts, max_total, width, color?) do
+    max_total = max(max_total, 1)
     filled = min(round(counts.total / max_total * width), width)
     total = counts.total
 

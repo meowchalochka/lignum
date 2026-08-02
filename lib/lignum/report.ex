@@ -118,11 +118,10 @@ defmodule Lignum.Report do
   def verbose(stats, root) do
     stats
     |> Enum.sort_by(& &1.total, :desc)
-    |> Enum.map(fn s ->
+    |> Enum.map_join("\n", fn s ->
       rel = Path.relative_to(s.path, root)
       Style.pad_right(rel, 60) <> Style.pad_left(Style.thousands(s.total), 8)
     end)
-    |> Enum.join("\n")
   end
 
   @spec summary([Counter.stat()], keyword()) :: String.t()
@@ -148,7 +147,7 @@ defmodule Lignum.Report do
     top =
       case List.first(entries) do
         nil -> nil
-        e -> {"Top language", e.language, "(#{Style.thousands(e.files)} files)"}
+        e -> {"Top language", e.language, "(#{pluralize(e.files, "file")})"}
       end
 
     rows =
@@ -258,7 +257,7 @@ defmodule Lignum.Report do
 
   defp footer(%{files: files, total: total}, opts) do
     parts =
-      ["#{Style.thousands(files)} files", "#{Style.thousands(total)} lines"] ++
+      ["#{pluralize(files, "file")}", "#{pluralize(total, "line")}"] ++
         case Keyword.fetch(opts, :elapsed_ms) do
           {:ok, ms} -> ["#{ms} ms"]
           :error -> []
@@ -272,4 +271,7 @@ defmodule Lignum.Report do
       "  " <> Enum.join(parts, " · ")
     end
   end
+
+  defp pluralize(1, noun), do: "1 #{noun}"
+  defp pluralize(n, noun), do: "#{Style.thousands(n)} #{noun}s"
 end

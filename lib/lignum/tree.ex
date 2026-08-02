@@ -17,12 +17,13 @@ defmodule Lignum.Tree do
 
     tree = build(stats, root)
     max_total = tree.counts.total
+    ctx = %{max_total: max_total, bar_w: bar_w, color?: color?, max_depth: max_depth}
 
     lines =
       tree.children
       |> Enum.sort_by(fn {_name, node} -> node.counts.total end, :desc)
       |> Enum.map(fn {name, node} ->
-        render_node(name, node, "", true, 1, max_total, bar_w, color?, max_depth)
+        render_node(name, node, "", true, 1, ctx)
       end)
 
     (["." |> header(tree.counts.total, bar_w, color?)] ++ lines)
@@ -84,8 +85,11 @@ defmodule Lignum.Tree do
       pad_left(Style.thousands(total), 8) <> "  " <> root_bar
   end
 
-  defp render_node(name, node, prefix, is_last, depth, max_total, bar_w, color?, max_depth) do
-    bar = Style.stacked_bar(node.counts, max_total, bar_w, color?)
+  defp render_node(name, node, prefix, is_last, depth, ctx) do
+    color? = ctx.color?
+    max_depth = ctx.max_depth
+
+    bar = Style.stacked_bar(node.counts, ctx.max_total, ctx.bar_w, color?)
     name_col = Style.style_pad_right(name, 28, &name_style(&1, color?, node.file))
 
     line =
@@ -96,31 +100,21 @@ defmodule Lignum.Tree do
     if node.file || depth >= max_depth do
       [line]
     else
-      children_list = Enum.sort_by(node.children, fn {_n, c} -> c.counts.total end, :desc)
-      count = length(children_list)
-
       children =
-        children_list
-        |> Enum.with_index(1)
-        |> Enum.map(fn {{n, c}, i} ->
-          child_prefix = prefix <> if(is_last, do: "   ", else: "│  ")
-
-          render_node(
-            n,
-            c,
-            child_prefix,
-            i == count,
-            depth + 1,
-            max_total,
-            bar_w,
-            color?,
-            max_depth
-          )
+        node.children
+        |> Enum.sort_by(fn {_n, c} -> c.counts.total end, :desc)
+        |> Enum.map_reduce(Enum.count(node.children), fn {n, c}, count ->
+          child_prefix = child_prefix(prefix, is_last)
+          {render_node(n, c, child_prefix, count == 1, depth + 1, ctx), count - 1}
         end)
+        |> elem(0)
 
       [line | children]
     end
   end
+
+  defp child_prefix(prefix, true), do: prefix <> "   "
+  defp child_prefix(prefix, false), do: prefix <> "│  "
 
   defp tree_char(true, color?),
     do: if(color?, do: Style.dim("└─"), else: "└─")
