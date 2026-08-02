@@ -4,11 +4,13 @@ defmodule Lignum.CLI do
   @switches [
     ignore: :keep,
     verbose: :boolean,
+    quiet: :boolean,
     tree: :boolean,
     top: :integer,
     max_depth: :integer,
     hidden: :boolean,
     follow_symlinks: :boolean,
+    gitignore: :boolean,
     bar_width: :integer,
     sort_by: :string,
     color: :boolean,
@@ -17,44 +19,53 @@ defmodule Lignum.CLI do
     version: :boolean
   ]
 
-  @aliases [i: :ignore, v: :verbose, h: :help]
+  @aliases [i: :ignore, v: :verbose, q: :quiet, h: :help]
   @sort_keys ~w(total name files code)
 
   @spec main([String.t()]) :: no_return()
   def main(args) do
-    case OptionParser.parse(args, switches: @switches, aliases: @aliases) do
-      {opts, positionals, []} ->
-        run(opts, positionals)
+    case parse(args) do
+      {:ok, opts, positionals} ->
+        case run(opts, positionals) do
+          {:ok, output, code} ->
+            out(output)
+            System.halt(code)
 
-      {_opts, _positionals, errors} ->
-        Enum.each(errors, &IO.puts(:stderr, "lignum: #{elem(&1, 0)} #{elem(&1, 1)}"))
+          {:error, message, code} ->
+            IO.puts(:stderr, message)
+            System.halt(code)
+        end
+
+      {:error, errors} ->
+        Enum.each(errors, &IO.puts(:stderr, "lignum: #{&1}"))
         IO.puts(:stderr, usage())
         System.halt(2)
     end
   end
 
-  defp run(opts, positionals) do
+  def parse(args) do
+    case OptionParser.parse(args, strict: @switches, aliases: @aliases) do
+      {opts, positionals, []} -> {:ok, opts, positionals}
+      {_opts, _positionals, errors} -> {:error, Enum.map(errors, &format_parse_error/1)}
+    end
+  end
+
+  def run(opts, positionals) do
     cond do
       opts[:help] ->
-        IO.puts(usage())
-        System.halt(0)
+        {:ok, usage(), 0}
 
       opts[:version] ->
-        IO.puts("lignum #{version()}")
-        System.halt(0)
+        {:ok, "lignum #{version()}", 0}
 
       length(positionals) > 1 ->
-        IO.puts(:stderr, "lignum: expected one path, got: #{Enum.join(positionals, ", ")}")
-        IO.puts(:stderr, usage())
-        System.halt(2)
+        {:error, "lignum: expected one path, got: #{Enum.join(positionals, ", ")}", 2}
 
       invalid_sort?(opts) ->
-        IO.puts(:stderr, "lignum: --sort-by accepts one of: #{Enum.join(@sort_keys, ", ")}")
-        System.halt(2)
+        {:error, "lignum: --sort-by accepts one of: #{Enum.join(@sort_keys, ", ")}", 2}
 
       true ->
-        path = List.first(positionals) || "."
-        count(path, opts)
+        count(List.first(positionals) || ".", opts)
     end
   end
 
@@ -68,6 +79,7 @@ defmodule Lignum.CLI do
           |> maybe_put(:max_depth, opts[:max_depth])
           |> maybe_put(:hidden, opts[:hidden])
           |> maybe_put(:follow_symlinks, opts[:follow_symlinks])
+          |> maybe_put(:gitignore, opts[:gitignore])
 
         stats = Counter.walk(path, walk_opts)
         elapsed = System.monotonic_time(:millisecond) - start
@@ -81,27 +93,33 @@ defmodule Lignum.CLI do
         ]
 
         output =
-          case {opts[:tree], opts[:verbose]} do
-            {true, _} ->
+          cond do
+            opts[:tree] ->
               Tree.render(stats, [root: path] ++ report_opts)
 
-            {_, true} ->
+            opts[:verbose] ->
               Report.verbose(stats, path)
 
-            _ ->
+            opts[:quiet] ->
+              Report.summary(stats, [root: path] ++ report_opts)
+
+            true ->
               Report.summary(stats, [root: path] ++ report_opts) <>
-                "\n\n" <>
-                Report.table(Report.summarize(stats), report_opts)
+                "\n\n" <> Report.table(Report.summarize(stats), report_opts)
           end
 
-        out(output)
-        System.halt(0)
+        {:ok, output, 0}
 
       {:error, reason} ->
-        IO.puts(:stderr, "lignum: cannot read #{path}: #{:file.format_error(reason)}")
-        System.halt(1)
+        {:error, "lignum: cannot read #{path}: #{:file.format_error(reason)}", 1}
     end
   end
+
+  defp format_parse_error({flag, value}) when is_binary(value),
+    do: "invalid option #{flag} #{value}"
+
+  defp format_parse_error({flag, nil}), do: "unknown option #{flag}"
+  defp format_parse_error({flag, _value}), do: "invalid option #{flag}"
 
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
@@ -109,6 +127,7 @@ defmodule Lignum.CLI do
   defp color?(opts) do
     cond do
       opts[:no_color] -> false
+      opts[:color] == false -> false
       opts[:color] -> true
       true -> IO.ANSI.enabled?()
     end
@@ -129,11 +148,9 @@ defmodule Lignum.CLI do
   end
 
   defp out(str) do
-    try do
-      IO.puts(str)
-    rescue
-      _ -> :ok
-    end
+    IO.puts(str)
+  rescue
+    _ -> :ok
   end
 
   defp usage do
@@ -145,6 +162,7 @@ defmodule Lignum.CLI do
     Modes:
           --tree           show a directory tree of where code lives
       -v, --verbose        per-file listing
+      -q, --quiet          summary card only
 
     Options:
       -i, --ignore DIR     additionally ignore a directory (repeatable)
@@ -152,6 +170,7 @@ defmodule Lignum.CLI do
           --max-depth N    do not descend deeper than N levels (in the tree)
           --hidden         include hidden files and directories
           --follow-symlinks   follow symbolic links
+          --gitignore      respect the project's .gitignore
           --sort-by KEY    sort by: total (default), name, files, code
           --bar-width N    width of the bar in the Size column
           --color          force colors on

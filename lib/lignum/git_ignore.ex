@@ -1,43 +1,43 @@
 defmodule Lignum.GitIgnore do
-  @spec parse(String.t()) :: [{boolean(), Regex.t(), boolean()}]
+  @spec parse(String.t()) :: [{boolean(), {Regex.t(), boolean()}}]
   def parse(content) do
     content
     |> String.split("\n")
     |> Enum.map(&String.trim_trailing(&1, "\r"))
     |> Enum.reduce([], fn line, acc ->
-      line = String.trim_trailing(line)
-
-      cond do
-        line == "" ->
-          acc
-
-        String.starts_with?(line, "#") ->
-          acc
-
-        true ->
-          {negated, pattern} =
-            if String.starts_with?(line, "!"),
-              do: {true, String.trim_leading(String.slice(line, 1..-1//1), "!")},
-              else: {false, line}
-
-          case compile(pattern) do
-            nil -> acc
-            compiled -> [{negated, compiled} | acc]
-          end
+      case to_pattern(line) do
+        nil -> acc
+        {negated, compiled} -> [{negated, compiled} | acc]
       end
     end)
     |> Enum.reverse()
   end
 
-  @spec ignored?([{boolean(), Regex.t(), boolean()}], String.t(), boolean()) :: boolean()
-  def ignored?(patterns, rel_path, is_dir) do
-    Enum.reduce(patterns, false, fn {negated, compiled}, acc ->
-      if match?(compiled, rel_path, is_dir), do: not negated, else: acc
-    end)
+  defp to_pattern(line) do
+    line = String.trim_trailing(line)
+
+    cond do
+      line == "" ->
+        nil
+
+      String.starts_with?(line, "#") ->
+        nil
+
+      true ->
+        {negated, pattern} =
+          if String.starts_with?(line, "!"),
+            do: {true, String.trim_leading(String.slice(line, 1..-1//1), "!")},
+            else: {false, line}
+
+        case compile(pattern) do
+          nil -> nil
+          compiled -> {negated, compiled}
+        end
+    end
   end
 
   def match?({regex, dir_only?}, rel_path, is_dir) do
-    not dir_only? or (is_dir && Regex.match?(regex, rel_path))
+    (not dir_only? or is_dir) and Regex.match?(regex, rel_path)
   end
 
   defp compile(raw) do

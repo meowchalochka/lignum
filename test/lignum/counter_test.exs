@@ -183,4 +183,30 @@ defmodule Lignum.CounterTest do
       assert Counter.walk("/nonexistent/xyz") == []
     end
   end
+
+  describe "walk/2 with gitignore" do
+    test "skips files matched by .gitignore" do
+      root =
+        Fixture.create(%{
+          "a.ex" => "x\n",
+          "b.log" => "y\n",
+          ".gitignore" => "*.log\n"
+        })
+
+      stats = Counter.walk(root, gitignore: true)
+      assert Enum.map(stats, &Path.basename(&1.path)) == ["a.ex"]
+    end
+
+    test "handles negation" do
+      root =
+        Fixture.create(%{
+          "keep.ex" => "x\n",
+          "drop.ex" => "y\n",
+          ".gitignore" => "*.ex\n!keep.ex\n"
+        })
+
+      stats = Counter.walk(root, gitignore: true)
+      assert Enum.map(stats, &Path.basename(&1.path)) == ["keep.ex"]
+    end
+  end
 end

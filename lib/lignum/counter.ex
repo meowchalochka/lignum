@@ -20,26 +20,32 @@ defmodule Lignum.Counter do
       visited: MapSet.new([canon(Path.expand(root))])
     }
 
-    case File.lstat(root) do
+    walk_lstat(root, ctx)
+  end
+
+  defp walk_lstat(path, ctx) do
+    case File.lstat(path) do
       {:ok, %File.Stat{type: :directory}} ->
-        root
-        |> collect_dir(0, ctx, [])
-        |> count_files()
+        path |> collect_dir(0, ctx, []) |> count_files()
 
       {:ok, %File.Stat{type: :regular} = stat} ->
-        [stat_file(root, Path.basename(root), stat)]
+        [stat_file(path, Path.basename(path), stat)]
 
       {:ok, %File.Stat{type: :symlink}} ->
-        case File.stat(root) do
-          {:ok, %File.Stat{type: :directory}} ->
-            root |> collect_dir(0, ctx, []) |> count_files()
+        follow_symlink(path, ctx)
 
-          {:ok, %File.Stat{type: :regular} = stat} ->
-            [stat_file(root, Path.basename(root), stat)]
+      _ ->
+        []
+    end
+  end
 
-          _ ->
-            []
-        end
+  defp follow_symlink(path, ctx) do
+    case File.stat(path) do
+      {:ok, %File.Stat{type: :directory}} ->
+        path |> collect_dir(0, ctx, []) |> count_files()
+
+      {:ok, %File.Stat{type: :regular} = stat} ->
+        [stat_file(path, Path.basename(path), stat)]
 
       _ ->
         []
@@ -54,28 +60,28 @@ defmodule Lignum.Counter do
         entries
         |> Enum.sort()
         |> Enum.reduce(acc, fn entry, acc ->
-          path = Path.join(dir, entry)
-
-          case File.lstat(path) do
-            {:ok, %File.Stat{type: :directory}} ->
-              if skip?(entry, path, ctx, :dir), do: acc, else: recurse_dir(path, depth, ctx, acc)
-
-            {:ok, %File.Stat{type: :regular} = stat} ->
-              if skip?(entry, path, ctx, :file),
-                do: acc,
-                else: [{path, entry, stat} | acc]
-
-            {:ok, %File.Stat{type: :symlink}} ->
-              if ctx.follow and not skip?(entry, path, ctx, :file),
-                do: handle_symlink(path, entry, depth, ctx, acc),
-                else: acc
-
-            _ ->
-              acc
-          end
+          process_entry(Path.join(dir, entry), entry, depth, ctx, acc)
         end)
 
       {:error, _} ->
+        acc
+    end
+  end
+
+  defp process_entry(path, entry, depth, ctx, acc) do
+    case File.lstat(path) do
+      {:ok, %File.Stat{type: :directory}} ->
+        if skip?(entry, path, ctx, :dir), do: acc, else: recurse_dir(path, depth, ctx, acc)
+
+      {:ok, %File.Stat{type: :regular} = stat} ->
+        if skip?(entry, path, ctx, :file), do: acc, else: [{path, entry, stat} | acc]
+
+      {:ok, %File.Stat{type: :symlink}} ->
+        if ctx.follow and not skip?(entry, path, ctx, :file),
+          do: handle_symlink(path, entry, depth, ctx, acc),
+          else: acc
+
+      _ ->
         acc
     end
   end
@@ -104,13 +110,10 @@ defmodule Lignum.Counter do
   end
 
   defp skip?(entry, path, ctx, type) do
-    cond do
-      not ctx.hidden and hidden?(entry) -> true
-      type == :dir and Ignored.dir?(entry, ctx.extra) -> true
-      type == :file and Ignored.file?(entry) -> true
-      ctx.gitignore and gitignored?(ctx.patterns, path, type) -> true
-      true -> false
-    end
+    (not ctx.hidden and hidden?(entry)) or
+      (type == :dir and Ignored.dir?(entry, ctx.extra)) or
+      (type == :file and Ignored.file?(entry)) or
+      (ctx.gitignore and gitignored?(ctx.patterns, path, type))
   end
 
   defp hidden?(entry), do: String.starts_with?(entry, ".")
@@ -126,19 +129,20 @@ defmodule Lignum.Counter do
   defp maybe_load_gitignore(dir, ctx) do
     if ctx.gitignore do
       case File.read(Path.join(dir, ".gitignore")) do
-        {:ok, content} ->
-          patterns =
-            GitIgnore.parse(content)
-            |> Enum.map(fn {negated, compiled} -> {negated, dir, compiled} end)
-
-          %{ctx | patterns: ctx.patterns ++ patterns}
-
-        {:error, _} ->
-          ctx
+        {:ok, content} -> %{ctx | patterns: load_patterns(content, dir, ctx.patterns)}
+        {:error, _} -> ctx
       end
     else
       ctx
     end
+  end
+
+  defp load_patterns(content, dir, acc) do
+    patterns =
+      GitIgnore.parse(content)
+      |> Enum.map(fn {negated, compiled} -> {negated, dir, compiled} end)
+
+    acc ++ patterns
   end
 
   defp canon(path) do
@@ -170,22 +174,27 @@ defmodule Lignum.Counter do
 
   defp stat_file(path, basename, stat) do
     language = Language.detect(basename)
+    lang = language || "Other"
 
     if stat.size > @max_file_size do
-      %__MODULE__{language: language || "Other", path: path}
+      %__MODULE__{language: lang, path: path}
     else
       case File.read(path) do
         {:ok, content} ->
-          if Ignored.binary?(content) do
-            %__MODULE__{language: language || "Other", path: path}
-          else
-            counts = count_lines(content, language)
-            %__MODULE__{language: language || "Other", path: path} |> Map.merge(counts)
-          end
+          %__MODULE__{language: lang, path: path}
+          |> Map.merge(count_or_skip(content, language))
 
         {:error, _} ->
-          %__MODULE__{language: language || "Other", path: path}
+          %__MODULE__{language: lang, path: path}
       end
+    end
+  end
+
+  defp count_or_skip(content, language) do
+    if Ignored.binary?(content) do
+      %{}
+    else
+      count_lines(content, language)
     end
   end
 
@@ -303,26 +312,31 @@ defmodule Lignum.Counter do
 
   defp scan(line, :code, rules, has_code, prev) do
     case block_open(line, rules) do
-      {open, close} ->
-        after_open = binary_part(line, byte_size(open), byte_size(line) - byte_size(open))
+      {open, close} -> scan_block_open(line, open, close, rules, has_code)
+      nil -> scan_plain(line, rules, has_code, prev)
+    end
+  end
 
-        case :binary.match(after_open, close) do
-          :nomatch ->
-            {if(has_code, do: :code, else: :comment), {:block, close}}
+  defp scan_block_open(line, open, close, rules, has_code) do
+    after_open = binary_part(line, byte_size(open), byte_size(line) - byte_size(open))
 
-          {pos, len} ->
-            tail = binary_part(after_open, pos + len, byte_size(after_open) - pos - len)
-            scan(tail, :code, rules, has_code, nil)
-        end
+    case :binary.match(after_open, close) do
+      :nomatch ->
+        {if(has_code, do: :code, else: :comment), {:block, close}}
 
-      nil ->
-        if line_comment?(line, rules, prev) do
-          {if(has_code, do: :code, else: :comment), :code}
-        else
-          {ch, tail} = String.split_at(line, 1)
-          has_code = if ch in [" ", "\t"], do: has_code, else: true
-          scan(tail, :code, rules, has_code, ch)
-        end
+      {pos, len} ->
+        tail = binary_part(after_open, pos + len, byte_size(after_open) - pos - len)
+        scan(tail, :code, rules, has_code, nil)
+    end
+  end
+
+  defp scan_plain(line, rules, has_code, prev) do
+    if line_comment?(line, rules, prev) do
+      {if(has_code, do: :code, else: :comment), :code}
+    else
+      {ch, tail} = String.split_at(line, 1)
+      has_code = if ch in [" ", "\t"], do: has_code, else: true
+      scan(tail, :code, rules, has_code, ch)
     end
   end
 
