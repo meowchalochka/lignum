@@ -2,7 +2,7 @@ defmodule Lignum.Language do
   @languages [
     %{
       name: "Elixir",
-      exts: [".ex", ".exs", ".exs.ex"],
+      exts: [".ex", ".exs"],
       line: "#",
       block: [{"\"\"\"", "\"\"\""}]
     },
@@ -59,25 +59,16 @@ defmodule Lignum.Language do
     %{name: "Vim script", exts: [".vim"], line: "\""}
   ]
 
+  @ext_map for lang <- @languages, ext <- lang[:exts] || [], into: %{}, do: {ext, lang[:name]}
+  @name_map for lang <- @languages, name <- lang[:names] || [], into: %{}, do: {name, lang[:name]}
+  @rules_map Map.new(@languages, fn lang -> {lang[:name], lang} end)
+
   def all, do: @languages
 
   def detect(filename) do
     ext = Path.extname(filename) |> String.downcase()
-
-    case Enum.find(@languages, fn lang -> ext in (lang[:exts] || []) end) do
-      nil ->
-        base = Path.basename(filename)
-
-        Enum.find_value(@languages, fn lang ->
-          if base in (lang[:names] || []), do: lang[:name]
-        end)
-
-      lang ->
-        lang[:name]
-    end
+    @ext_map[ext] || @name_map[Path.basename(filename)]
   end
 
-  def rules(name) do
-    Enum.find(@languages, fn lang -> lang[:name] == name end)
-  end
+  def rules(name), do: @rules_map[name]
 end
