@@ -65,6 +65,7 @@ With no path, the current directory is scanned.
 | `lignum --tree` | Directory tree showing where code lives |
 | `lignum -v` | Per-file listing, largest first |
 | `lignum --top 5` | Only the top-5 languages |
+| `lignum -q` | Summary card only |
 
 ## Options
 
@@ -72,11 +73,13 @@ With no path, the current directory is scanned.
 | --- | --- |
 | `-i, --ignore DIR` | Additionally ignore a directory (repeatable) |
 | `-v, --verbose` | Per-file listing |
+| `-q, --quiet` | Summary card only |
 | `--tree` | Render the directory tree |
 | `--top N` | Show only the top-N languages |
 | `--max-depth N` | Do not descend deeper than N levels in the tree |
 | `--hidden` | Include hidden files and directories |
 | `--follow-symlinks` | Follow symbolic links (cycle-safe) |
+| `--gitignore` | Respect the project's `.gitignore` |
 | `--sort-by KEY` | Sort by `total` (default), `name`, `files`, or `code` |
 | `--bar-width N` | Width of the bar in the Size column |
 | `--color` | Force colors on |
