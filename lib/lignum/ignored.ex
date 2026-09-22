@@ -26,7 +26,22 @@ defmodule Lignum.Ignored do
     "venv",
     "env",
     ".terraform",
-    "tmp"
+    "tmp",
+    "logs",
+    ".dart_tool",
+    "Pods",
+    ".gradle",
+    ".stack-work",
+    ".cabal",
+    "_opam",
+    ".opam",
+    ".tox",
+    ".nox",
+    ".bundle",
+    ".turbo",
+    ".vercel",
+    ".expo",
+    ".elm-stuff"
   ]
 
   @ignored_files [
@@ -50,7 +65,16 @@ defmodule Lignum.Ignored do
     ".jar",
     ".min.js",
     ".min.css",
-    ".map"
+    ".map",
+    ".beam",
+    ".hi",
+    ".cmo",
+    ".cmi",
+    ".vo",
+    ".vos",
+    ".vok",
+    ".olean",
+    ".wasm"
   ]
 
   def ignored_dirs, do: @ignored_dirs
