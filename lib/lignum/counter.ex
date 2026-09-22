@@ -202,12 +202,16 @@ defmodule Lignum.Counter do
     rules =
       case language && Language.rules(language) do
         nil -> nil
-        lang -> %{line: lang[:line], block: lang[:block] || []}
+        lang -> %{line: normalize_line(lang[:line]), block: lang[:block] || []}
       end
 
     scan_lines(content, rules, %{code: 0, blank: 0, comment: 0, total: 0, state: :code})
     |> Map.take([:code, :blank, :comment, :total])
   end
+
+  defp normalize_line(nil), do: []
+  defp normalize_line(marker) when is_binary(marker), do: [marker]
+  defp normalize_line(markers) when is_list(markers), do: markers
 
   defp scan_lines(content, rules, acc) do
     case :binary.match(content, "\n") do
@@ -279,14 +283,9 @@ defmodule Lignum.Counter do
   end
 
   defp fast_path(line, :code, rules) do
-    markers =
-      Enum.flat_map([rules.line, rules.block], fn
-        nil -> []
-        m when is_binary(m) -> [m]
-        list when is_list(list) -> Enum.map(list, &elem(&1, 0))
-      end)
+    markers = rules.line ++ Enum.map(rules.block, &elem(&1, 0))
 
-    if String.contains?(line, markers) do
+    if markers != [] and String.contains?(line, markers) do
       scan(line, :code, rules, false, nil)
     else
       {:code, :code}
@@ -347,10 +346,9 @@ defmodule Lignum.Counter do
   end
 
   defp line_comment?(line, rules, prev) do
-    case rules.line do
-      nil -> false
-      marker -> starts_with?(line, marker) and not word_char?(prev)
-    end
+    Enum.any?(rules.line, fn marker ->
+      starts_with?(line, marker) and not word_char?(prev)
+    end)
   end
 
   defp starts_with?(binary, prefix) do
