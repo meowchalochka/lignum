@@ -7,8 +7,10 @@ report with per-language breakdowns.
 ## Features
 
 - **Zero dependencies** - a single self-contained escript, no runtime install.
-- **Language-aware counting** - 30+ languages with line and block comment
-  rules (heredocs, `/* */`, `#`, `//`, `--`, and more).
+- **Language-aware counting** - 90+ languages with line and block comment
+  rules (heredocs, `/* */`, `#`, `//`, `--`, `(* *)`, `<!-- -->`, and more).
+  React/Next stay under `JavaScript`/`TypeScript` (`.jsx`/`.tsx`); Vue, Svelte,
+  Astro, and HEEx are detected separately.
 - **Fast** - single-pass binary scanning with `:binary.match`, plus parallel
   file counting on large projects.
 - **Sane defaults** - build artifacts, dependency dirs, VCS metadata, and junk
@@ -92,11 +94,14 @@ With no path, the current directory is scanned.
 By default these directories are skipped: `_build`, `deps`, `.git`, `.hg`,
 `.svn`, `node_modules`, `dist`, `build`, `out`, `target`, `coverage`, `cover`,
 `doc`, `.cache`, `.next`, `.nuxt`, `vendor`, `.idea`, `.vscode`,
-`__pycache__`, `.venv`, `venv`, `.terraform`, `tmp`, and more.
+`__pycache__`, `.venv`, `venv`, `.terraform`, `tmp`, `logs`, `.dart_tool`,
+`Pods`, `.gradle`, `.stack-work`, `.opam`, `_opam`, `.tox`, `.bundle`,
+`.turbo`, `.vercel`, `.expo`, `.elm-stuff`, and more.
 
 Files are also filtered: hidden files/directories, binary blobs (non-UTF-8),
-build junk (`.pyc`, `.o`, `.min.js`, `.map`, and similar), and known junk
-files (`.DS_Store`, `Thumbs.db`, `erl_crash.dump`).
+build junk (`.pyc`, `.o`, `.beam`, `.hi`, `.vo`, `.olean`, `.wasm`, `.min.js`,
+`.map`, and similar), and known junk files (`.DS_Store`, `Thumbs.db`,
+`erl_crash.dump`).
 
 ## Counting rules
 
@@ -108,8 +113,15 @@ Each line is classified by the detected language:
   do not flip the line to a comment.
 - **Blank** - lines with only whitespace (including CRLF endings).
 
-Languages are detected by extension or file name (`Dockerfile`, `Makefile`,
-`Gemfile`, `Rakefile`).
+Languages are detected by extension or file name (`Dockerfile`,
+`Containerfile`, `Makefile`, `CMakeLists.txt`, `Jenkinsfile`, `Gemfile`,
+`Rakefile`, `BUILD`/`WORKSPACE`, `justfile`/`Justfile`, `go.mod`).
+
+Known ambiguities by design: `.jsx` → JavaScript and `.tsx` → TypeScript
+(React/Next are frameworks, not separate languages); `.m` → MATLAB (also
+covers Objective-C `//` comments); `.v` → Coq (Verilog still covers
+`.sv`/`.svh`); `.pl` → Perl (Prolog uses `.pro`). Nested block comments
+(`(* *)`, `{- -}`, `/+ +/`) are closed at the first terminator.
 
 ## Development
 
